@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>UGV Control Dashboard</title>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+
+body{
+background:black;
+color:white;
+font-family:Arial;
+height:100vh;
+overflow:hidden;
+}
+
+.main-container{
+display:flex;
+height:100vh;
+width:100%;
+}
+
+/* LEFT */
+.left-panel{
+width:70%;
+position:relative;
+}
+
+.video-section{
+width:100%;
+height:100%;
+position:relative;
+overflow:hidden;
+display:flex;
+justify-content:center;
+align-items:center;
+}
+
+.video-section img{
+width:100%;
+height:100%;
+object-fit:cover;
+}
+
+/* 🔥 DIRECTION UI */
+#directionDisplay{
+position:absolute;
+top:10px;
+left:50%;
+transform:translateX(-50%);
+background:rgba(0,0,0,0.6);
+color:#00ffcc;
+padding:8px 20px;
+font-size:20px;
+font-weight:bold;
+border-radius:8px;
+box-shadow:0 0 10px #00ffcc;
+z-index:2;
+}
+
+/* RIGHT */
+.right-panel{
+width:30%;
+display:flex;
+flex-direction:column;
+background:#0f0f0f;
+height:100vh;
+}
+
+.status-bar{
+flex:1;
+display:flex;
+justify-content:space-around;
+align-items:center;
+background:#1a1a1a;
+}
+
+.alert-section{
+flex:1;
+display:flex;
+flex-direction:column;
+justify-content:center;
+align-items:center;
+background:#111;
+color:red;
+}
+
+.control-section{
+flex:3;
+display:flex;
+justify-content:center;
+align-items:center;
+}
+
+/* JOYSTICK */
+.ff-base{
+width:200px;
+height:200px;
+border-radius:50%;
+background:rgba(255,255,255,0.08);
+border:2px solid rgba(255,255,255,0.2);
+position:relative;
+}
+
+.ff-stick{
+width:80px;
+height:80px;
+border-radius:50%;
+background:cyan;
+position:absolute;
+top:60px;
+left:60px;
+}
+
+/* POPUP */
+.popup{
+display:none;
+position:fixed;
+bottom:0;
+width:100%;
+background:#222;
+padding:15px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="main-container">
+
+<!-- LEFT -->
+<div class="left-panel">
+<div class="video-section">
+<img src="/video_feed/">
+
+<div id="directionDisplay">⏹ STOP</div>
+
+</div>
+</div>
+
+<!-- RIGHT -->
+<div class="right-panel">
+
+<div class="status-bar">
+<div id="battery">🔋 100%</div>
+<div id="wifi">📶 100%</div>
+<div onclick="openGoogleMaps()">🗺 Map</div>
+<div onclick="showUser()">👤 Admin</div>
+</div>
+
+<div class="alert-section">
+<h3>⚠ ALERT</h3>
+<div id="alert-box">No Weapon Detected</div>
+</div>
+
+<div class="control-section">
+<div class="ff-base">
+<div class="ff-stick" id="ffStick"></div>
+</div>
+</div>
+
+</div>
+</div>
+
+<!-- POPUP -->
+<div class="popup" id="userPopup">
+<h3>User Details</h3>
+<p>Name: Swarna</p>
+<p>Role: UGV Operator</p>
+<button onclick="closeUser()">Close</button>
+</div>
+
+<script>
+
+/* 🔊 VOICE FUNCTION */
+function speak(text){
+let speech = new SpeechSynthesisUtterance(text)
+speech.volume = 1
+speech.rate = 1
+speech.pitch = 1
+window.speechSynthesis.cancel()
+window.speechSynthesis.speak(speech)
+}
+
+/* 🔁 DIRECTION DISPLAY + ARROWS */
+let lastDirection="stop"
+
+function updateDirection(direction){
+
+let display="⏹ STOP"
+
+if(direction==="forward") display="↑ MOVING FORWARD"
+if(direction==="backward") display="↓ MOVING BACKWARD"
+if(direction==="left") display="← MOVING LEFT"
+if(direction==="right") display="→ MOVING RIGHT"
+
+document.getElementById("directionDisplay").innerText = display
+
+}
+
+/* 🚀 SEND COMMAND */
+function sendCommand(direction){
+
+if(direction !== lastDirection){
+
+lastDirection = direction
+updateDirection(direction)
+
+// 🔊 voice
+speak(direction)
+
+console.log("Moving:",direction)
+
+// backend
+fetch('/command/', {
+method:'POST',
+headers:{'Content-Type':'application/json'},
+body:JSON.stringify({direction})
+})
+
+}
+
+}
+
+/* 🎮 JOYSTICK */
+const stick=document.getElementById("ffStick")
+const base=document.querySelector(".ff-base")
+
+let active=false
+
+base.addEventListener("mousedown",()=>active=true)
+
+document.addEventListener("mouseup",()=>{
+active=false
+resetStick()
+})
+
+document.addEventListener("mousemove",(e)=>{
+if(!active)return
+
+const rect=base.getBoundingClientRect()
+const cx=rect.left+rect.width/2
+const cy=rect.top+rect.height/2
+
+let dx=e.clientX-cx
+let dy=e.clientY-cy
+
+const dist=Math.min(60,Math.sqrt(dx*dx+dy*dy))
+const angle=Math.atan2(dy,dx)
+
+const x=dist*Math.cos(angle)
+const y=dist*Math.sin(angle)
+
+stick.style.left=60+x+"px"
+stick.style.top=60+y+"px"
+
+detectDirection(x,y)
+})
+
+function resetStick(){
+stick.style.left="60px"
+stick.style.top="60px"
+sendCommand("stop")
+}
+
+function detectDirection(x,y){
+
+let dir="stop"
+
+if(Math.abs(x)>Math.abs(y)){
+if(x>20) dir="right"
+else if(x<-20) dir="left"
+}else{
+if(y>20) dir="backward"
+else if(y<-20) dir="forward"
+}
+
+sendCommand(dir)
+}
+
+/* ⌨️ KEYBOARD */
+document.addEventListener("keydown",(e)=>{
+switch(e.key.toLowerCase()){
+case "w":
+case "arrowup": sendCommand("forward"); break
+case "s":
+case "arrowdown": sendCommand("backward"); break
+case "a":
+case "arrowleft": sendCommand("left"); break
+case "d":
+case "arrowright": sendCommand("right"); break
+}
+})
+
+document.addEventListener("keyup",()=>{
+sendCommand("stop")
+})
+
+/* 🔋 BATTERY */
+let battery=100
+setInterval(()=>{
+if(battery>0) battery--
+document.getElementById("battery").innerText="🔋 "+battery+"%"
+},5000)
+
+/* 📶 WIFI */
+setInterval(()=>{
+let wifi=Math.floor(Math.random()*100)
+document.getElementById("wifi").innerText="📶 "+wifi+"%"
+},4000)
+
+/* 👤 USER */
+function showUser(){
+document.getElementById("userPopup").style.display="block"
+}
+function closeUser(){
+document.getElementById("userPopup").style.display="none"
+}
+
+/* 🗺 MAP */
+function openGoogleMaps(){
+
+navigator.geolocation.getCurrentPosition((pos)=>{
+let lat=pos.coords.latitude
+let lon=pos.coords.longitude
+window.open(`https://www.google.com/maps?q=${lat},${lon}`)
+},()=>{
+alert("Allow location access")
+})
+
+}
+
+/* 🚨 ALERT */
+function updateAlert(){
+fetch('/alert/')
+.then(res=>res.json())
+.then(data=>{
+document.getElementById("alert-box").innerText=data.alert
+})
+}
+setInterval(updateAlert,1000)
+
+</script>
+
+</body>
+</html>
